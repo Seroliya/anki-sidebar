@@ -1,14 +1,19 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "anki-sidebar",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "在 Codex 会话右栏使用本机 Anki 桌面端复习、浏览和编辑卡片。",
-  "interface": {
-    "displayName": "Anki 侧栏",
-    "shortDescription": "在编码时复习本机卡片",
-    "longDescription": "按需启动 Anki，在当前会话右栏使用桌面端的牌组、复习、编辑和同步功能。评分由你在 Anki 中完成。",
-    "brandColor": "#397EED",
-    "logo": "./assets/icon.svg",
-    "defaultPrompt": ["在右侧打开 Anki", "我想在侧栏复习卡片"]
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Anki 侧栏",
+        "shortDescription": "在右栏「＋」的插件菜单中打开 Anki",
+        "longDescription": "点右栏「＋」→「更多工具」→「插件和 MCP」→「打开 Anki」，再点面板里的蓝色按钮。也可以在对话中说「打开 Anki 侧栏」。",
+        "brandColor": "#397EED",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg",
+        "defaultPrompt": ["在右侧打开 Anki", "我想在侧栏复习卡片"]
+      }
+    }
   }
 }

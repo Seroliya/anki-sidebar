@@ -1,8 +1,9 @@
-// One on-demand bridge per Codex panel. Nothing runs at Codex startup.
+// The browser fallback starts one loopback service per panel, on demand.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { childEnvironment, controller, exchange } from '../lib/host.js'
@@ -19,8 +20,12 @@ export function signed(frame, key) {
 function desktop() {
   if (process.platform !== 'win32') throw Error('需要 Windows 版 Codex。')
   const powershell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+  // The desktop may be in the tray when the request is queued. Prefer the
+  // visible process, then its oldest signed-package process. Qt still checks
+  // the image and the actual window's two markers before placing anything.
   const query = String.raw`Get-Process -Name ChatGPT,Codex -ErrorAction SilentlyContinue |
-    Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -match '\\WindowsApps\\OpenAI\.Codex_[^\\]+__2p2nqsd0c76g0\\app\\(ChatGPT|Codex)\.exe$' } |
+    Where-Object { $_.Path -match '\\WindowsApps\\OpenAI\.Codex_[^\\]+__2p2nqsd0c76g0\\app\\(ChatGPT|Codex)\.exe$' } |
+    Sort-Object @{Expression={$_.MainWindowHandle -eq 0}},StartTime |
     Select-Object -First 1 -ExpandProperty Id`
   const pid = Number(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', query],
     { windowsHide: true, encoding: 'utf8', timeout: 8000 }).trim())
@@ -39,6 +44,22 @@ function credentials() {
   if (typeof config.node !== 'string' || resolve(config.node).toLowerCase() !== process.execPath.toLowerCase()
       || !/^[a-f0-9]{64}$/.test(config.key)) throw Error('Node 路径或侧栏配置已更改，请重新安装。')
   return Buffer.from(config.key, 'hex')
+}
+
+export function desktopController(parent = desktop()) {
+  const key = credentials()
+  return controller({ parent, send: frame => exchange(signed(frame, key)) })
+}
+
+// Browser pages and MCP Apps may only target their own full-width right pane.
+export function panelCommand(entry, owner) {
+  const cmd = parseCommand({ ...entry, id: owner })
+  if (!cmd) return null
+  if (cmd.rect) {
+    const [x, y, w, h, vw, vh] = cmd.rect
+    if (x || y || w !== vw || vh - h < 20 || vh - h > 220) return null
+  }
+  return cmd
 }
 
 export function makePanel(dock, { grace = 1400, idle = 120000, linger = 38000 } = {}) {
@@ -102,12 +123,8 @@ export function makePanel(dock, { grace = 1400, idle = 120000, linger = 38000 } 
       if (sender !== current || bytes.length > 1024) return reject(400)
       let entry
       try { entry = JSON.parse(bytes) } catch { return reject(400) }
-      const cmd = parseCommand({ ...entry, id: owner })
+      const cmd = panelCommand(entry, owner)
       if (!cmd) return reject(400)
-      if (cmd.rect) {
-        const [x, y, w, h, vw, vh] = cmd.rect
-        if (x || y || w !== vw || vh - h < 20 || vh - h > 220) return reject(400)
-      }
       try {
         const state = await dock.request(cmd)
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ state }))
@@ -136,21 +153,32 @@ export function makePanel(dock, { grace = 1400, idle = 120000, linger = 38000 } 
   }
 }
 
-async function serve() {
-  const key = credentials()
+async function serve(button) {
   const parent = desktop()
-  const service = makePanel(controller({ parent, send: frame => exchange(signed(frame, key)) }))
+  // A requested button may stay queued while the thread is hidden. Keep the
+  // unopened launcher valid for this desktop session, without launching Anki.
+  const service = makePanel(desktopController(parent), button ? { idle: 86400000 } : {})
   const url = await service.open()
+  if (button) {
+    const check = setInterval(() => {
+      try { process.kill(parent, 0) } catch {
+        clearInterval(check)
+        void service.stop()
+      }
+    }, 30000)
+    check.unref()
+  }
   process.stdout.write(JSON.stringify({ url }) + '\n')
 }
 
 // The CLI invocation returns immediately. The small local server exits by
 // itself, even if the requested sidebar was never opened.
-function launch() {
+function launch(button) {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [file, 'serve'], {
+    const child = spawn(process.execPath, [file, 'serve', ...(button ? ['button'] : [])], {
       detached: true, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'],
-      cwd: fileURLToPath(new URL('.', import.meta.url)),
+      // A long-lived view must not lock the marketplace directory on Windows.
+      cwd: homedir(),
       env: childEnvironment(),
     })
     let raw = '', error = ''
@@ -170,9 +198,11 @@ function launch() {
 
 if (process.argv[1] && resolve(process.argv[1]) === file) {
   try {
-    if (process.argv[2] === 'serve') await serve()
-    else if (process.argv[2] === 'open') console.log(await launch())
-    else throw Error('Usage: node panel.mjs open')
+    if (process.argv[2] === 'serve') await serve(process.argv[3] === 'button')
+    else if (['open', 'button'].includes(process.argv[2])) {
+      const { url } = JSON.parse(await launch(process.argv[2] === 'button'))
+      console.log(JSON.stringify({ url: url + (process.argv[2] === 'button' ? '#button' : '') }))
+    } else throw Error('Usage: node panel.mjs open|button')
   } catch (err) {
     console.error(err.message)
     process.exitCode = 1

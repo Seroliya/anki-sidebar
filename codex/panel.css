@@ -23,7 +23,7 @@ button:hover { background: light-dark(#e8ecf3, #36393e) }
 button:focus-visible { outline: 2px solid #579af9; outline-offset: 1px }
 button:active { transform: translateY(1px) }
 button[hidden] { display: none }
-#resume { margin-top: 20px; background: #2562ca; color: white; font-weight: 500; padding: 8px 20px; border-radius: 8px }
+#resume { margin-top: 22px; background: #2562ca; color: white; font-size: 14px; font-weight: 600; padding: 10px 26px; min-width: 154px; border-radius: 9px }
 #resume:hover { background: #184faa }
 footer {
   display: flex; align-items: center; white-space: nowrap; color: var(--muted);

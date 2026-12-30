@@ -1,15 +1,20 @@
 // No card content or review keystrokes pass through the browser.
 const get = selector => document.querySelector(selector)
-const pid = Number(document.documentElement.dataset.panel)
-const id = crypto.randomUUID()
+const app = window.ankiView
+const id = app ? null : crypto.randomUUID()
 const view = get('main')
 const tip = get('#tip'), resume = get('#resume'), detach = get('#detach'), quit = get('#quit')
+const buttonOnly = Boolean(app) || location.hash === '#button'
 // Two small cards distinguish overlapping tabs, even at identical dimensions.
 // Keep the RGB quantization in sync with win32.panel_visible.
-const digit = shift => ((pid >>> shift) & 3) * 29
-get('.cards i').style.backgroundColor = 'rgb(' + [14 + digit(2), 79 + digit(4), 168 + digit(6)] + ')'
-get('.cards i + i').style.backgroundColor = 'rgb(' + [10 + digit(8), 131 + digit(10), 78 + digit(12)] + ')'
+function swatches(pid) {
+  const digit = shift => ((pid >>> shift) & 3) * 29
+  get('.cards i').style.backgroundColor = 'rgb(' + [14 + digit(2), 79 + digit(4), 168 + digit(6)] + ')'
+  get('.cards i + i').style.backgroundColor = 'rgb(' + [10 + digit(8), 131 + digit(10), 78 + digit(12)] + ')'
+}
+swatches(Number(document.documentElement.dataset.panel))
 const copy = {
+  launcher: ['Anki 侧栏', '在这里复习本机牌组，学习进度由 Anki 保存。', '打开 Anki'],
   connecting: ['正在连接 Anki…'],
   starting: ['正在打开 Anki…', '如果出现账户选择窗口，请在 Anki 中选择账户。'],
   busy: ['正在等待 Anki', '处理弹窗或退出 Anki 全屏后，侧栏会自动连接。'],
@@ -25,12 +30,12 @@ const copy = {
   denied: ['Anki 插件未就绪', '确认两个程序由同一 Windows 用户运行。更新插件后，请重新启动 Anki。', '重新连接'],
   small: ['侧栏空间不足', '请拉宽右侧栏，或恢复默认网页缩放。'],
   unavailable: ['暂时无法连接', '请确认本机 Anki 侧栏插件已启用。', '重试'],
-  lost: ['侧栏连接已断开', '在 Codex 中输入「打开 Anki 侧栏」可以重新连接。'],
+  lost: ['侧栏连接已断开', '请从右栏「＋」的插件菜单重新打开，或在会话中输入「打开 Anki 侧栏」。'],
   closing: ['正在退出 Anki…', '如有尚未保存的编辑，请处理 Anki 的提示。'],
-  requested: ['已请求退出 Anki', 'Anki 会在保存和同步完成后退出。如有编辑提示，请在 Anki 中处理。', '重新打开'],
+  requested: ['已请求退出 Anki', 'Anki 会在保存和同步完成后退出。如有编辑提示，请在 Anki 中处理。', '打开 Anki'],
 }
 let status, serial = 0, next, busy = false, changed = false
-let first = true, take = false, online = false, paused = false, owns = false
+let first = true, take = false, online = false, paused = buttonOnly, owns = false
 let started = 0
 function show(state) {
   if (status === state) return
@@ -43,7 +48,8 @@ function show(state) {
   detach.hidden = !['ready', 'covered'].includes(state)
   quit.hidden = !owns || state === 'closing'
   tip.textContent = state === 'syncing' ? '正在同步 · 完成后即可复习'
-    : state === 'ready' ? '空格翻面 · 1–4 评分' : 'Anki 桌面端'
+    : state === 'ready' ? '空格翻面 · 1–4 评分' : state === 'launcher' ? '点击按钮后才会启动 Anki' : 'Anki 桌面端'
+  if (state === 'launcher') resume.focus({ preventScroll: true })
 }
 
 function measure() {
@@ -56,6 +62,7 @@ function measure() {
 }
 
 async function send(data) {
+  if (app) return app.send(data)
   const res = await fetch('window', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Anki-View': id },
     body: JSON.stringify(data), signal: AbortSignal.timeout(3600),
@@ -104,6 +111,7 @@ async function tick() {
   }
 }
 function retry() {
+  if (!app && location.hash === '#button') history.replaceState(null, '', location.pathname)
   serial++
   paused = false
   first = true
@@ -114,6 +122,7 @@ function retry() {
 async function finish(op) {
   const key = ++serial
   paused = true
+  if (!app && op === 'quit') history.replaceState(null, '', location.pathname + '#button')
   clearTimeout(next)
   show(op === 'quit' ? 'closing' : 'connecting')
   try {
@@ -129,21 +138,27 @@ async function finish(op) {
 resume.onclick = retry
 quit.onclick = () => finish('quit')
 detach.onclick = () => finish('detach')
-const stream = new EventSource('live/' + id)
-stream.onmessage = () => {
+if (buttonOnly) show('launcher')
+function connected() {
   online = true
   if (paused && status === 'lost') show('offline')
   schedule()
 }
-stream.onerror = () => {
+function disconnected() {
   online = false
   show('lost')
 }
-stream.addEventListener('replaced', () => {
-  stream.close()
-  online = false
-  show('lost')
-})
+if (app) {
+  app.connect(swatches).then(connected, disconnected)
+} else {
+  const stream = new EventSource('live/' + id)
+  stream.onmessage = connected
+  stream.onerror = disconnected
+  stream.addEventListener('replaced', () => {
+    stream.close()
+    disconnected()
+  })
+}
 new ResizeObserver(() => schedule()).observe(view)
 for (const event of ['focus', 'visibilitychange', 'resize', 'pageshow']) {
   window.addEventListener(event, () => schedule(), true)

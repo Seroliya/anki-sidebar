@@ -25,7 +25,8 @@ $config = Join-Path $homeDirectory 'config.toml'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $marketJson = '{"name":"anki-local","plugins":[{"name":"anki-sidebar","source":{"source":"local","path":"./plugins/anki-sidebar"}}]}'
 $pluginJson = '{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"anki-sidebar","version":"VERSION","description":"Installer fixture"}'
-$payload = @('skills\anki\SKILL.md', 'lib\host.js', 'lib\protocol.js', 'assets\icon.svg',
+$payload = @('mcp.json', 'codex\mcp.mjs', 'codex\mcp-client.js',
+    'skills\anki\SKILL.md', 'lib\host.js', 'lib\protocol.js', 'assets\icon.svg',
     'codex\panel.mjs', 'codex\panel.html', 'codex\panel.css', 'codex\client.js')
 $isolation = @{
     CODEX_HOME = $homeDirectory; USERPROFILE = $profileDirectory; HOME = $profileDirectory
@@ -108,9 +109,11 @@ try {
     Write-Fixture (Join-Path $fixture 'codex\marketplace.json') $marketJson
     Write-Fixture (Join-Path $fixture 'codex\plugin.json') ($pluginJson.Replace('VERSION', '1.0.0'))
     foreach ($file in $payload) {
-        $relative = if ($file -eq 'skills\anki\SKILL.md') { 'codex\' + $file } else { $file }
+        $relative = if ($file -in @('mcp.json', 'skills\anki\SKILL.md')) { 'codex\' + $file } else { $file }
         $content = if ($file -eq 'skills\anki\SKILL.md') {
             @('---', 'name: anki', 'description: Installer fixture only.', '---', 'Fixture.') -join [Environment]::NewLine
+        } elseif ($file -eq 'mcp.json') {
+            '{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{}}'
         } else { "fixture: $file" }
         Write-Fixture (Join-Path $fixture $relative) $content
     }
@@ -126,7 +129,7 @@ try {
     Assert-InstallerTest (([IO.File]::ReadAllText((Join-Path $first.BackupPath 'config.toml'))) -ceq $settings) 'initial config backup'
     Assert-InstallerTest (([IO.File]::ReadAllText((Join-Path $market '.agents\plugins\marketplace.json'))) -ceq $marketJson) 'marketplace manifest copy'
     foreach ($file in ($payload + 'plugin.json')) {
-        $relative = if ($file -in @('plugin.json', 'skills\anki\SKILL.md')) { 'codex\' + $file } else { $file }
+        $relative = if ($file -in @('mcp.json', 'plugin.json', 'skills\anki\SKILL.md')) { 'codex\' + $file } else { $file }
         $expected = (Get-FileHash -LiteralPath (Join-Path $fixture $relative)).Hash
         Assert-InstallerTest ((Get-FileHash -LiteralPath (Join-Path $package $file)).Hash -ceq $expected) "marketplace copy for $file"
         Assert-InstallerTest ((Get-FileHash -LiteralPath (Join-Path $cache (Join-Path '1.0.0' $file))).Hash -ceq $expected) "plugin cache copy for $file"
@@ -210,8 +213,8 @@ try {
         } finally { Pop-Location }
     }
 
-    $projectFiles = @('codex\marketplace.json', 'codex\plugin.json', 'codex\skills\anki\SKILL.md') +
-        @($payload | Where-Object { $_ -ne 'skills\anki\SKILL.md' })
+    $projectFiles = @('codex\marketplace.json', 'codex\plugin.json', 'codex\mcp.json', 'codex\skills\anki\SKILL.md') +
+        @($payload | Where-Object { $_ -notin @('mcp.json','skills\anki\SKILL.md') })
     $missing = @($projectFiles | Where-Object { !(Test-Path -LiteralPath (Join-Path $project $_) -PathType Leaf) })
     if (!$missing.Count) {
         $projectVersion = ([IO.File]::ReadAllText((Join-Path $project 'codex\plugin.json'), $utf8) | ConvertFrom-Json).version

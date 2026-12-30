@@ -1,6 +1,6 @@
 {
   "name": "dsh-anki-sidebar",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "在 DeepSeek Harness 右侧使用本机 Anki 桌面端学习和管理卡片",
   "private": true,
   "type": "module",

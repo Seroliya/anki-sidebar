@@ -12,15 +12,16 @@ if ($manifest.name -ne 'dsh-anki-sidebar' -or $manifest.version -notmatch '^\d+\
 
 # Never include a profile, credentials, collection, generated cache or installed dependencies.
 $files = @(
-    'README.md', 'PROJECT.md', 'package.json', 'cordis.patch.yml', 'assets/icon.svg',
+    'README.md', 'PROJECT.md', 'package.json', 'cordis.patch.yml', 'assets/icon.svg', 'docs/codex-launcher.png',
     'lib/client.js', 'lib/host.js', 'lib/protocol.js',
     'anki_addon/__init__.py', 'anki_addon/dock.py', 'anki_addon/manifest.json',
     'anki_addon/protocol.py', 'anki_addon/win32.py',
     'codex/client.js', 'codex/marketplace.json', 'codex/panel.css', 'codex/panel.html',
     'codex/panel.mjs', 'codex/plugin.json', 'codex/skills/anki/SKILL.md',
+    'codex/mcp.json', 'codex/mcp.mjs', 'codex/mcp-client.js',
     'scripts/manage.ps1', 'scripts/build.ps1', 'scripts/codex.ps1',
     'tests/sandbox.py', 'tests/install.ps1', 'tests/host.test.js', 'tests/client.test.js',
-    'tests/test_protocol.py', 'tests/test_dock.py', 'tests/codex.test.js', 'tests/install-codex.ps1'
+    'tests/test_protocol.py', 'tests/test_dock.py', 'tests/codex.test.js', 'tests/mcp.test.js', 'tests/install-codex.ps1'
 )
 $dir = Join-Path $root 'dist'
 if ((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {

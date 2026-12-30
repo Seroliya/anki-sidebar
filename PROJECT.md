@@ -4,7 +4,7 @@
 
 目标是在等待编码任务、读代码或调试时，能在 Codex 或 DSH 当前会话右侧短暂复习，再把焦点交还给代码。主窗口复用本机 Anki 的牌组浏览、概览、复习和菜单。添加、编辑、浏览、统计及同步对话框继续由 Anki 管理。用户操作真实生效，本项目不向模型提供读取卡片、答案或评分的接口。
 
-验证基线为 Windows x64、[DeepSeek Harness 0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)、Windows 商店版 Codex 26.1218.6710.0（随附 CLI 0.180.0-alpha.5.1）、Node 22.17 和 Anki 25.09.4 / Qt 6。GenUI 0.23.0 与 DSH 侧栏可以同时加载。安装脚本只管理 Anki 侧栏，不管理其他插件、客户端版本或 Anki 账户。
+验证基线为 Windows x64、[DeepSeek Harness 0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)、Windows 商店版 Codex 26.1218（随附 CLI 0.180.0-alpha.5.1）、Node 22.17 和 Anki 25.09.4 / Qt 6。GenUI 0.23.0 与 DSH 侧栏可以同时加载。安装脚本只管理 Anki 侧栏，不管理其他插件、客户端版本或 Anki 账户。
 
 ## 架构与工作流
 
@@ -14,6 +14,7 @@
 | `lib/client.js` | 在 DSH 自带的 React 和模块系统中注册 `anki` 标签、`anki.open` 命令及引导入口。测量内容区、处理遮挡和生命周期。默认键位为 `Ctrl+Alt+K` |
 | `lib/host.js`、`lib/protocol.js` | 桌面 Host 的 `POST /api/dsh-anki/panel`。校验输入、串行处理、区分标签、按需启动本机 Anki、访问本地命名管道 |
 | `codex/marketplace.json`、`codex/plugin.json`、`codex/skills/anki/SKILL.md` | Codex 本地插件市场、插件描述和 `anki-sidebar:anki` 技能 |
+| `codex/mcp.json`、`mcp.mjs`、`mcp-client.js` | 在右栏菜单注册「打开 Anki」，向 MCP Apps 沙箱提供完整界面，用标准输入输出与本机 Node 服务通信 |
 | `codex/panel.mjs` | 按需启动回环服务，管理单个侧栏的文档连接、签名和退出。复用 Host 的启动器与命令队列 |
 | `codex/panel.html`、`panel.css`、`client.js` | 实际右栏页面，测量物理像素、渲染状态、独立窗口与退出按钮、提供可见性标记 |
 | `anki_addon/__init__.py`、`dock.py` | 在账户和同步钩子中处理启动、进度与退出。用 Qt 主线程管理 `QLocalServer`、停靠、缩放和恢复 |
@@ -33,12 +34,20 @@
 
 ### Codex 的右栏入口
 
-1. [本地插件](https://developers.openai.com/codex/plugins/build)安装为 `anki-sidebar@anki-local`。技能运行 `node panel.mjs open` 并把本次返回的 URL 交给 `codex_app.open_in_codex`，目标为 `browser`，位置为 `right`。地址仅在本次运行期间有效。DSH 的标签注册和键位接口仅在 DSH 内使用。
-2. 每次调用创建一个独立的 Node 进程，绑定随机本机回环端口和高熵路径。不加载 Anki 数据库、不在 Codex 启动时加载 Anki。页面通过同源 POST 发送限定的窗口操作。每个文档有独立的连接标识，旧文档不能再发命令。服务限制 Host、Origin、Fetch Metadata、请求长度、资源路径及 CSP。
-3. Codex 当前版本的后台浏览器标签可能持续渲染并报告可见。使用 `ResizeObserver` 测量内容区，乘 `devicePixelRatio` 得到物理像素。窗口以宿主客户区右下角为基准，留出 40 CSS 像素底栏。Qt 约每 180 毫秒核对底栏双色标记，仅在两个预期点属于目标窗口时取色。每个侧栏由进程号确定配色，JS 与 Python 的色值和 CSS 中心点必须同步修改。没有截图存储、全屏查找或输入钩子。标记被挡住时暂停显示，失去对齐后允许恢复独立窗口。
-4. Codex 关闭标签不一定投递 `pagehide`。服务用 `EventSource` 长连接是否存活区分后台标签与文档销毁。刷新有约 1.4 秒宽限期，长时间断开会请求退出。浏览器进程崩溃或导航离开未重连时也可能被识别为关闭。未打开的服务约 2 分钟后退出，最后页面关闭后为冷启动撤销保留约 38 秒。
-5. Codex 使用 v2 封包，对内部 v1 命令原始字节做 HMAC-SHA256 校验。密钥只在安装器、本机 Node 端和 Qt 端使用。Qt 再核对实际管道客户端、安装时记录的 Node 路径以及 WindowsApps 下指定发布者的 Codex 映像。普通 Node 客户端无权直接使用 v1。DSH 保持原 v1 映像检查。
-6. 同一时间只管理一个主窗口。由宿主和调用进程共同确定归属。新宿主默认收到 `occupied`，点「在此继续」才提出 `take`。一方接管后，不响应旧宿主的收起、脱离或退出请求。编辑器的关闭回调仅在用户同意时运行，等待回调期间不会阻塞其他宿主，重新停靠会使旧回调失效。
+入口共用前端和窗口控制器。菜单路径由 Codex 提供，DSH 的标签注册和键位接口仅在 DSH 内使用。
+
+1. [本地插件](https://developers.openai.com/plugins/build/plugins)安装为 `anki-sidebar@anki-local`。安装后 `plugin.json` 和 `mcp.json` 都在插件根目录，两者均须声明 Agent Plugins 的 `$schema`，界面元数据放在 `extensions["com.openai"].interface`。缺少 MCP schema 时，CLI 可能仍报告安装成功且技能可用，但不加载菜单。
+2. 菜单通过 [thread 入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)调用 `open_anki({})`。`resources/read` 提供包含脚本、样式和图标的 `text/html;profile=mcp-app` 文档。页面只接收父窗口的 MCP Apps 消息，握手后从工具结果的 `_meta` 获取当前视图标识和底栏配色。点蓝色按钮才创建窗口控制器。`anki_window` 仅处理已登记的会话，两个工具都声明为 `app` 可见。底栏 × 执行 `quit`，保留按钮。`ui/resource-teardown` 或非缓存 `pagehide` 发送一次 `end`，退出并注销视图。宿主强制销毁视图且未投递通知时依靠窗口租期解除停靠。
+
+对话入口运行 `node panel.mjs open`，把返回的 URL 交给 `codex_app.open_in_codex`，目标为 `browser`，位置为 `right`。`button` 参数在点击前只显示启动按钮。每次调用创建一个独立的 Node 进程，绑定随机本机回环端口和高熵路径。页面通过同源 POST 发送限定的窗口操作。每个文档有独立的连接标识，旧文档不能再发命令。服务限制 Host、Origin、Fetch Metadata、请求长度、资源路径及 CSP。
+
+浏览器入口用 `EventSource` 长连接区分后台标签与文档销毁。连接断开约 1.4 秒后请求退出，以容许刷新。导航离开或浏览器崩溃也可能被识别为关闭。未显示的 `open` 页面约 2 分钟后失效。显式请求的 `button` 可等待隐藏会话重新显示，最长 24 小时，桌面进程退出后停止等待。关闭最后一个文档后为冷启动撤销保留约 38 秒。
+
+### Codex 窗口定位与安全
+
+1. Codex 当前版本的后台标签可能持续渲染并报告可见。使用 `ResizeObserver` 测量内容区，乘 `devicePixelRatio` 得到物理像素。窗口以宿主客户区右下角为基准，留出 40 CSS 像素底栏。Qt 约每 180 毫秒核对底栏双色标记，仅在两个预期点属于目标窗口时取色。每个侧栏由进程号确定配色，JS 与 Python 的色值和 CSS 中心点必须同步修改。没有截图存储、全屏查找或输入钩子。标记被挡住时暂停显示，失去对齐后允许恢复独立窗口。
+2. Codex 使用 v2 封包，对内部 v1 命令原始字节做 HMAC-SHA256 校验。密钥只在安装器、本机 Node 端和 Qt 端使用。Qt 再核对实际管道客户端、安装时记录的 Node 路径以及 WindowsApps 下指定发布者的 Codex 映像。普通 Node 客户端无权直接使用 v1。DSH 保持原 v1 映像检查。
+3. 同一时间只管理一个主窗口。由宿主和调用进程共同确定归属。新宿主默认收到 `occupied`，点「在此继续」才提出 `take`。一方接管后，不响应旧宿主的收起、脱离或退出请求。编辑器的关闭回调仅在用户同意时运行，等待回调期间不会阻塞其他宿主，重新停靠会使旧回调失效。
 
 ## 设计决策
 
@@ -94,7 +103,9 @@ $env:PYTHONUTF8 = '1'
 
 ### 验收标准
 
-- Codex 当前会话右栏打开真实内置浏览器标签。看见牌组、侧栏底部的独立窗口入口和退出按钮。切换标签后原生窗口不挡住新页面，返回时卡面保持。刷新不重新启动，关闭最后管理窗口的标签会正常退出。在同步中关页也要验证。
+- 在新建本地会话的右栏菜单中检查「打开 Anki」。`plugin/read` 要列出 `anki-sidebar` 服务，`mcpServerStatus/list` 的 `open_anki` 要包含 `thread` 和可读的 `ui://` 资源。工具发现、渲染及原生停靠分别验收。点击前不应访问 Anki，底部 × 后应重新显示按钮，关闭整个标签后可从菜单重新打开。
+- Windows 会锁定进程的工作目录。浏览器服务和 MCP 服务都使用用户主目录，静态资源按模块路径读取。在隔离配置中让两个入口保持打开并重复安装，确认市场和缓存可更新，原页面仍能加载。
+- 用技能在 Codex 右栏打开内置浏览器标签。看见牌组、侧栏底部的独立窗口入口和退出按钮。切换标签后原生窗口不挡住新页面，返回时卡面保持。刷新不重新启动，关闭最后管理窗口的标签会正常退出。在同步中关页也要验证。
 - 在 Codex 与 DSH 之间双向接管，验证同一个主窗口进程和当前题目，关闭旧标签不影响接管方。测试两个 Codex 标签、打开独立窗口后关闭标签、用户取消编辑退出及普通 Node 请求。隐藏的标签不能抢走独立 Anki。
 
 - DSH 正常创建空白会话，右栏新标签和快捷键都能打开 Anki。关闭旧标签不会误收起新标签，独立窗口可来回切换。折叠、拖宽窄、全屏、恢复后卡面和作答状态保持。
