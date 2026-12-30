@@ -1,0 +1,10 @@
+{
+  "name": "anki-local",
+  "interface": { "displayName": "本机学习工具" },
+  "plugins": [
+    {
+      "name": "anki-sidebar",
+      "source": { "source": "local", "path": "./plugins/anki-sidebar" }
+    }
+  ]
+}
