@@ -7,8 +7,8 @@
     "com.openai": {
       "interface": {
         "displayName": "Anki 侧栏",
-        "shortDescription": "在右栏「＋」的插件菜单中打开 Anki",
-        "longDescription": "点右栏「＋」→「更多工具」→「插件和 MCP」→「打开 Anki」，再点面板里的蓝色按钮。也可以在对话中说「打开 Anki 侧栏」。",
+        "shortDescription": "右栏「＋」→「打开」旁的「⋯」→「打开 Anki」",
+        "longDescription": "在新聊天中点右栏「＋」，点「打开」这行最右侧的「⋯」，选择「打开 Anki」，再点蓝色按钮。如果安装前的聊天停在灰色标志，可以在原聊天里说「显示 Anki 打开按钮」。",
         "brandColor": "#397EED",
         "composerIcon": "./assets/icon.svg",
         "logo": "./assets/icon.svg",

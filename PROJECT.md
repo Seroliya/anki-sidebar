@@ -36,6 +36,8 @@
 
 入口共用前端和窗口控制器。菜单路径由 Codex 提供，DSH 的标签注册和键位接口仅在 DSH 内使用。
 
+Windows 版 26.1218.14179.0 的路径为右栏「＋」→「打开」一行最右侧的「⋯」→「打开 Anki」。菜单发现与会话加载分别进行。安装前已打开的会话可能在全局列表中看到新入口，调用时仍返回 `unknown MCP server 'anki-sidebar'`。此时界面停留在灰色标志，插件代码尚未运行。右栏的新标签页沿用同一会话。左上角新建本地聊天可加载服务，旧会话可用技能的 `button` 模式保留上下文。不必重启其他工作中的会话。
+
 1. [本地插件](https://developers.openai.com/plugins/build/plugins)安装为 `anki-sidebar@anki-local`。安装后 `plugin.json` 和 `mcp.json` 都在插件根目录，两者均须声明 Agent Plugins 的 `$schema`，界面元数据放在 `extensions["com.openai"].interface`。缺少 MCP schema 时，CLI 可能仍报告安装成功且技能可用，但不加载菜单。
 2. 菜单通过 [thread 入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint)调用 `open_anki({})`。`resources/read` 提供包含脚本、样式和图标的 `text/html;profile=mcp-app` 文档。页面只接收父窗口的 MCP Apps 消息，握手后从工具结果的 `_meta` 获取当前视图标识和底栏配色。点蓝色按钮才创建窗口控制器。`anki_window` 仅处理已登记的会话，两个工具都声明为 `app` 可见。底栏 × 执行 `quit`，保留按钮。`ui/resource-teardown` 或非缓存 `pagehide` 发送一次 `end`，退出并注销视图。宿主强制销毁视图且未投递通知时依靠窗口租期解除停靠。
 
@@ -103,7 +105,7 @@ $env:PYTHONUTF8 = '1'
 
 ### 验收标准
 
-- 在新建本地会话的右栏菜单中检查「打开 Anki」。`plugin/read` 要列出 `anki-sidebar` 服务，`mcpServerStatus/list` 的 `open_anki` 要包含 `thread` 和可读的 `ui://` 资源。工具发现、渲染及原生停靠分别验收。点击前不应访问 Anki，底部 × 后应重新显示按钮，关闭整个标签后可从菜单重新打开。
+- 验证右栏菜单时先检查全局 `mcpServerStatus/list`，再用 `threadId` 检查会话内的工具列表。新会话里要能调用 `open_anki({})`、读取 `ui://` 资源、关闭并重开。工具发现、渲染及原生停靠分别验收。安装前已打开的会话若没有加载服务，验证技能能直接打开按钮。点击前不应访问 Anki，底部 × 后应重新显示按钮，关闭整个标签后可从菜单重新打开。
 - Windows 会锁定进程的工作目录。浏览器服务和 MCP 服务都使用用户主目录，静态资源按模块路径读取。在隔离配置中让两个入口保持打开并重复安装，确认市场和缓存可更新，原页面仍能加载。
 - 用技能在 Codex 右栏打开内置浏览器标签。看见牌组、侧栏底部的独立窗口入口和退出按钮。切换标签后原生窗口不挡住新页面，返回时卡面保持。刷新不重新启动，关闭最后管理窗口的标签会正常退出。在同步中关页也要验证。
 - 在 Codex 与 DSH 之间双向接管，验证同一个主窗口进程和当前题目，关闭旧标签不影响接管方。测试两个 Codex 标签、打开独立窗口后关闭标签、用户取消编辑退出及普通 Node 请求。隐藏的标签不能抢走独立 Anki。

@@ -226,6 +226,15 @@ try {
         $newBridge = [IO.File]::ReadAllText($bridge, $utf8) | ConvertFrom-Json
         Assert-InstallerTest ($newBridge.key -cne $firstBridge.key) 'fresh install reused the archived bridge key'
         Assert-PrivateOutput $projectInstall $newBridge.key
+        $testCli = $CodexCli
+        if (!$testCli) {
+            $desktopProcess = Get-Process -Name ChatGPT -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -match '\\WindowsApps\\[^\\]+\\app\\ChatGPT\.exe$' } | Select-Object -First 1
+            $testCli = Join-Path (Split-Path -Parent $desktopProcess.Path) 'resources\codex.exe'
+        }
+        Assert-Isolation
+        & node (Join-Path $PSScriptRoot 'codex-entry.mjs') $testCli
+        Assert-InstallerTest ($LASTEXITCODE -eq 0) 'conversation menu did not open or close'
         Assert-Isolation
         Assert-State (& $source -Action Remove @cliParameter) $false ''
         'PASS workspace package install and remove'

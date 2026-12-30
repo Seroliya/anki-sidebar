@@ -21,7 +21,8 @@ $files = @(
     'codex/mcp.json', 'codex/mcp.mjs', 'codex/mcp-client.js',
     'scripts/manage.ps1', 'scripts/build.ps1', 'scripts/codex.ps1',
     'tests/sandbox.py', 'tests/install.ps1', 'tests/host.test.js', 'tests/client.test.js',
-    'tests/test_protocol.py', 'tests/test_dock.py', 'tests/codex.test.js', 'tests/mcp.test.js', 'tests/install-codex.ps1'
+    'tests/test_protocol.py', 'tests/test_dock.py', 'tests/codex.test.js', 'tests/mcp.test.js',
+    'tests/install-codex.ps1', 'tests/codex-entry.mjs'
 )
 $dir = Join-Path $root 'dist'
 if ((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
